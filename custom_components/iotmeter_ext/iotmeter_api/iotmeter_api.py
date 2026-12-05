@@ -82,24 +82,31 @@ class IoTMeterAPI:
                 _LOGGER.error("Failed to fetch updateData")
                 raise IotMeterAPIError("Failed to fetch updateData")
 
-            # Třetí endpoint je volitelný (EVSE nebo RamSetting)
-            if (
-                len(results) > 2
-                and results[2]
-                and isinstance(results[2], dict)
-            ):
-                data.update(results[2])
-            elif len(results) > 2:
-                endpoint = (
-                    "updateRamSetting"
-                    if is_smartmodul
-                    else "updateEvse"
-                )
-                _LOGGER.warning(
-                    "Failed to fetch %s, continuing with partial data",
-                    endpoint,
+            endpoint_is_smartmodul = (
+                is_smartmodul or str(data.get("TYPE")) == "2"
+            )
+            endpoint = (
+                "updateRamSetting"
+                if endpoint_is_smartmodul
+                else "updateEvse"
+            )
+            third_result = results[2] if len(results) > 2 else None
+            if endpoint_is_smartmodul and not is_smartmodul:
+                # Typ SmartModule zjistíme při prvním načtení ze základních dat.
+                third_result = await fetch_data(
+                    session,
+                    f"{base}/{endpoint}",
                 )
 
+            if third_result and isinstance(third_result, dict):
+                data.update(third_result)
+            else:
+                _LOGGER.error("Failed to fetch %s data", endpoint)
+                raise IotMeterAPIError(
+                    f"Failed to fetch {endpoint} data"
+                )
+
+            data.pop("EV_COMM_ERR", None)
             return data
 
     async def update_setting(self, variable: str, value: Any) -> Dict[str, Any]:

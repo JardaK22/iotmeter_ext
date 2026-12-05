@@ -32,27 +32,16 @@ async def async_setup_entry(
             native_max=63,
             native_step=1,
         ),
-        IoTMeterEvseCurrentNumber(
+        IoTMeterSettingNumber(
             coordinator,
             entry_id,
-            read_key="ACTUAL_CONFIG_CURRENT",
-            write_variable="inp,EVSE1",
-            name="Actual Config Current",
+            variable="inp,EVSE1",
+            name="EVSE1 Max Current",
             icon="mdi:current-dc",
             native_min=0,
-            native_max=32,
+            native_max=16,
             native_step=1,
-        ),
-        IoTMeterEvseCurrentNumber(
-            coordinator,
-            entry_id,
-            read_key="ACTUAL_OUTPUT_CURRENT",
-            write_variable="ACTUAL_OUTPUT_CURRENT",
-            name="Actual Output Current",
-            icon="mdi:transmission-tower",
-            native_min=0,
-            native_max=32,
-            native_step=1,
+            unit_of_measurement="A",
         ),
     ]
     async_add_entities(entities)
@@ -71,6 +60,7 @@ class IoTMeterBaseNumber(CoordinatorEntity, NumberEntity):
         native_min: float,
         native_max: float,
         native_step: float,
+        unit_of_measurement: str | None = None,
     ) -> None:
         super().__init__(coordinator)
         self._entry_id = entry_id
@@ -79,6 +69,7 @@ class IoTMeterBaseNumber(CoordinatorEntity, NumberEntity):
         self._attr_native_min_value = native_min
         self._attr_native_max_value = native_max
         self._attr_native_step = native_step
+        self._attr_native_unit_of_measurement = unit_of_measurement
         self._attr_mode = NumberMode.BOX
         self._attr_unique_id = (
             f"{entry_id}_{DOMAIN}_{key_for_unique_id.lower().replace(',', '_').replace(' ', '_')}"
@@ -104,6 +95,7 @@ class IoTMeterSettingNumber(IoTMeterBaseNumber):
         native_min: float,
         native_max: float,
         native_step: float,
+        unit_of_measurement: str | None = None,
     ) -> None:
         super().__init__(
             coordinator,
@@ -114,6 +106,7 @@ class IoTMeterSettingNumber(IoTMeterBaseNumber):
             native_min=native_min,
             native_max=native_max,
             native_step=native_step,
+            unit_of_measurement=unit_of_measurement,
         )
         self._variable = variable
 
@@ -129,53 +122,3 @@ class IoTMeterSettingNumber(IoTMeterBaseNumber):
 
     async def async_set_native_value(self, value: float) -> None:
         await self.coordinator.async_write_setting(self._variable, int(round(value)))
-
-
-class IoTMeterEvseCurrentNumber(IoTMeterBaseNumber):
-    """Number using EVSE array value for reading and updateSetting for writing."""
-
-    def __init__(
-        self,
-        coordinator,
-        entry_id: str,
-        read_key: str,
-        write_variable: str,
-        name: str,
-        icon: str,
-        native_min: float,
-        native_max: float,
-        native_step: float,
-    ) -> None:
-        super().__init__(
-            coordinator,
-            entry_id,
-            key_for_unique_id=read_key,
-            name=name,
-            icon=icon,
-            native_min=native_min,
-            native_max=native_max,
-            native_step=native_step,
-        )
-        self._read_key = read_key
-        self._write_variable = write_variable
-
-    @property
-    def native_value(self):
-        value = self.coordinator.data.get(self._read_key)
-        if isinstance(value, list) and value:
-            try:
-                return float(value[0])
-            except (TypeError, ValueError):
-                return None
-
-        fallback = self.coordinator.data.get("inp,EVSE1")
-        try:
-            return float(fallback) if fallback is not None else None
-        except (TypeError, ValueError):
-            return None
-
-    async def async_set_native_value(self, value: float) -> None:
-        await self.coordinator.async_write_setting(
-            self._write_variable,
-            int(round(value)),
-        )

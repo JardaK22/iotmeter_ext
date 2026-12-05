@@ -2,6 +2,7 @@
 
 from datetime import timedelta
 import logging
+import time
 from typing import Any
 
 from homeassistant.helpers.translation import (
@@ -21,10 +22,10 @@ from .sensor import (
     PowerFactorSensor,
     EVSEStateSensor,
     EVSECurrentSensor,
-    EVSEErrorSensor,
 )
 
 SCAN_INTERVAL = 5
+DATA_CACHE_TTL = 30
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -46,9 +47,8 @@ class IotMeterDataUpdateCoordinator(DataUpdateCoordinator):
         # Default: False pro podporu EVSE
         self.api = IoTMeterAPI(ip_address, port)
         self._entry = entry
-        # uložíme si celý config entry pro předání entry_id
-        self._last_valid_data = {}
-        # Ukládáme poslední platná data
+        self._last_successful_data: dict[str, Any] | None = None
+        self._last_successful_data_time: float | None = None
 
         super().__init__(
             hass,
@@ -62,6 +62,9 @@ class IotMeterDataUpdateCoordinator(DataUpdateCoordinator):
         self.ip_address = ip_address
         self.port = port
         self.api = IoTMeterAPI(ip_address, port)
+        self.is_smartmodul = False
+        self._last_successful_data = None
+        self._last_successful_data_time = None
 
     async def async_write_setting(self, variable: str, value: Any) -> None:
         """Write a setting to IoTMeter and refresh coordinator data."""
@@ -72,9 +75,10 @@ class IotMeterDataUpdateCoordinator(DataUpdateCoordinator):
         """Fetch data from API."""
         try:
             data = await self.api.fetch_all_data(self.is_smartmodul)
+            self._last_successful_data = data
+            self._last_successful_data_time = time.monotonic()
 
-            # Použijeme předchozí hodnotu, pokud NUMBER_OF_EVSE chybí
-            # (když updateEvse selže)
+            # Zachováme počet EVSE, pokud ho odpověď neobsahuje.
             number_of_evse = data.get("NUMBER_OF_EVSE", self.number_of_evse)
 
             if "TYPE" in data:
@@ -101,23 +105,35 @@ class IotMeterDataUpdateCoordinator(DataUpdateCoordinator):
                 self.entities_added = True
                 # Nastavíme flag, aby se entity nepřidávaly znovu
 
-            # Uložíme platná data
-            self._last_valid_data = data
             return data
 
         except IotMeterAPIError as err:
-            _LOGGER.warning(
-                "Error fetching data: %s, using last valid data",
-                err,
-            )
-            # Vrátíme poslední platná data místo vyvolání výjimky
-            if self._last_valid_data:
-                return self._last_valid_data
+            if (
+                self._last_successful_data is not None
+                and self._last_successful_data_time is not None
+            ):
+                cache_age = time.monotonic() - self._last_successful_data_time
+                if cache_age <= DATA_CACHE_TTL:
+                    _LOGGER.warning(
+                        "Error fetching data: %s, using cached data "
+                        "(%.1f seconds old)",
+                        err,
+                        cache_age,
+                    )
+                    return self._last_successful_data
+
+                _LOGGER.warning(
+                    "Error fetching data: %s; cached data expired "
+                    "(%.1f seconds old)",
+                    err,
+                    cache_age,
+                )
             else:
-                # Pokud nemáme žádná předchozí data, vyhodíme výjimku
-                raise UpdateFailed(
-                    f"Error fetching data: {err}"
-                ) from err
+                _LOGGER.warning("Error fetching data: %s; no cached data", err)
+
+            raise UpdateFailed(
+                f"Error fetching data: {err}"
+            ) from err
 
     async def add_sensor_entities(self):
         """Add sensor entities to Home Assistant."""
@@ -278,13 +294,6 @@ class IotMeterDataUpdateCoordinator(DataUpdateCoordinator):
                 "EVSE Config Current",
                 translations,
                 "ACTUAL_CONFIG_CURRENT",
-                evse_index=0,
-            ),
-            EVSEErrorSensor(
-                self,
-                entry_id,
-                "EVSE Comm Error",
-                translations,
                 evse_index=0,
             ),
         ])

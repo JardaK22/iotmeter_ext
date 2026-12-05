@@ -8,7 +8,9 @@ Vlastní integrace pro [Home Assistant](https://www.home-assistant.io/) umožňu
 - Monitorování proudu na 3 fázích (I1, I2, I3) v ampérech
 - Monitorování výkonu (P1, P2, P3, S1, S2, S3) ve wattech
 - Monitorování účiníku (F1, F2, F3)
-- Podpora EVSE nabíječky pro elektrická vozidla (stav, proud, chyby komunikace)
+- EVSE senzory: stav, konfigurovaný proud a výstupní proud (jen pro čtení)
+- Nastavení maximálního proudu EVSE1 v rozsahu 0–16 A
+- Při výpadku API se poslední kompletní data používají nejvýše 30 sekund; poté jsou entity nedostupné
 
 ## Instalace přes HACS
 
@@ -35,6 +37,7 @@ Vlastní integrace pro [Home Assistant](https://www.home-assistant.io/) umožňu
 
 | Verze | Popis                                               |
 |-------|-----------------------------------------------------|
+| 0.9.0 | EVSE read-only senzory, nastavitelný limit 0–16 A a 30s cache dat |
 | 0.8.0 | Invertované hodnoty proudu a výkonu |
 ## Kompatibilita
 
